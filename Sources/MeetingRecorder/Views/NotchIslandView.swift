@@ -1,4 +1,4 @@
-// ORCHESTRATOR-GLUE: needs manager.verifyGroqKey() async -> Bool, manager.groqKeyState: GroqKeyState (enum idle/valid/error(String)), manager.audioRecorder.micLevel: Float, manager.audioRecorder.totalFrames: Int, manager.micPermissionNeeded: Bool
+// ORCHESTRATOR-GLUE: needs manager.verifyGroqKey() async -> Bool, manager.groqKeyState: GroqKeyState (enum idle/valid/error(String)), manager.audioRecorder.totalFrames: Int, manager.micPermissionNeeded: Bool
 import SwiftUI
 import AppKit
 import Combine
@@ -579,7 +579,7 @@ struct NotchIslandView: View {
         .frame(width: width, alignment: .top)
         // Ask / Notes / History: a gradient glow rising from the bottom edge.
         .background(alignment: .bottom) {
-            BottomGlow(recorder: manager.audioRecorder, recording: recording,
+            BottomGlow(recorder: manager.audioRecorder,
                        active: open && heightOpen && isTabbedPane(content))
         }
         // Pure black in both states — no material — so it reads as the notch.
@@ -1333,7 +1333,7 @@ struct RecordControlButton: View {
     var isProcessing: Bool
     var groqKeyValid: Bool
     var isHovered: Bool
-    @ObservedObject var recorder: AudioRecorder
+    let recorder: AudioRecorder
     var action: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -1355,7 +1355,7 @@ struct RecordControlButton: View {
                     .foregroundStyle(Color.white)
                     .offset(y: -1) // mic.fill's stand pulls its optical centre low
                     .modifier(GlyphMorph(visible: glyph == .mic, reduceMotion: reduceMotion))
-                RecordingWaveform(level: recorder.audioLevel, active: glyph == .wave)
+                RecordingWaveform(recorder: recorder, active: glyph == .wave)
                     .modifier(GlyphMorph(visible: glyph == .wave, reduceMotion: reduceMotion))
                 RoundedRectangle(cornerRadius: 2, style: .continuous)
                     .fill(Color.red)
@@ -1413,10 +1413,10 @@ struct GlyphMorph: ViewModifier {
 /// recording each swells with the meeting's sound (mic + system), by a
 /// slightly different amount so loud moments bloom unevenly.
 struct BottomGlow: View {
-    @ObservedObject var recorder: AudioRecorder
-    var recording: Bool
+    let recorder: AudioRecorder
     var active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var fadingOut = false
 
     /// Pink, purple, blue, light blue (RGB): each circle blends through these.
     private static let palette: [(r: Double, g: Double, b: Double)] = [
@@ -1450,9 +1450,9 @@ struct BottomGlow: View {
 
     var body: some View {
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active || reduceMotion)) { context in
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active && !fadingOut)) { context in
                 let t = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate
-                let level = recording ? CGFloat(max(0, min(recorder.audioLevel, 1))) : 0
+                let level = recorder.audioLevel.eased(at: context.date, over: 0.2)
                 ZStack {
                     ForEach(Self.blobs.indices, id: \.self) { i in
                         let blob = Self.blobs[i]
@@ -1472,12 +1472,12 @@ struct BottomGlow: View {
                 }
                 .blur(radius: 30)
                 .opacity(0.5 + 0.3 * level)
-                .animation(.easeOut(duration: 0.2), value: level)
             }
         }
         .frame(height: 200)
         .opacity(active ? 1 : 0)
         .animation(.easeOut(duration: 0.35), value: active)
+        .modifier(TickThroughFade(active: active, fadingOut: $fadingOut))
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
@@ -1487,18 +1487,18 @@ struct BottomGlow: View {
 /// at a low floor; speech lifts the bars in a centre-weighted shape, with a
 /// little per-bar wobble so loud passages don't look like one block.
 struct RecordingWaveform: View {
-    /// 0…1 from AudioRecorder.audioLevel.
-    var level: Float
+    let recorder: AudioRecorder
     var active: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var fadingOut = false
 
     private let shape: [CGFloat] = [0.55, 0.8, 1.0, 0.8, 0.55]
     private let floor: CGFloat = 0.22
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active || reduceMotion)) { context in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !active && !fadingOut)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
-            let lvl = CGFloat(max(0, min(level, 1))) // already perceptual (dB) from the recorder
+            let lvl = recorder.audioLevel.eased(at: context.date, over: 0.1) // already perceptual (dB) from the recorder
             HStack(alignment: .center, spacing: 2) {
                 ForEach(0..<5, id: \.self) { i in
                     let wobble = reduceMotion ? 1 : 0.8 + 0.2 * CGFloat(sin(t * 9 + Double(i) * 1.7))
@@ -1508,10 +1508,48 @@ struct RecordingWaveform: View {
                         .scaleEffect(y: floor + (1 - floor) * lvl * shape[i] * wobble, anchor: .center)
                 }
             }
-            .animation(.easeOut(duration: 0.1), value: level)
             .frame(width: 21, height: 20)
         }
+        .modifier(TickThroughFade(active: active, fadingOut: $fadingOut))
         .accessibilityHidden(true)
+    }
+}
+
+/// Keeps a paused-when-inactive view ticking until its fade-out has finished.
+private struct TickThroughFade: ViewModifier {
+    var active: Bool
+    @Binding var fadingOut: Bool
+
+    func body(content: Content) -> some View {
+        content.task(id: active) {
+            if !active { try? await Task.sleep(for: .milliseconds(500)) }
+            if !Task.isCancelled { fadingOut = active }
+        }
+    }
+}
+
+/// Audio level with SwiftUI's ease-out computed by hand: each change eases in on
+/// its own and they add up, as `.animation(.easeOut, value:)` does. That modifier
+/// redraws at the display's full rate (120 fps), ignoring the views' 30 fps tick.
+struct LevelTrack {
+    private static let longestEase: TimeInterval = 0.2
+    private var level: CGFloat = 0
+    private var changes: [(time: Date, amount: CGFloat)] = []
+
+    mutating func set(_ value: Float, at time: Date = Date()) {
+        let new = CGFloat(max(0, min(value, 1)))
+        // abs: a clock set backwards must not strand old changes.
+        changes.removeAll { abs(time.timeIntervalSince($0.time)) > Self.longestEase }
+        if new != level { changes.append((time, new - level)) }
+        level = new
+    }
+
+    /// `duration` must not exceed `longestEase`.
+    func eased(at time: Date, over duration: TimeInterval) -> CGFloat {
+        changes.reduce(level) { sum, change in
+            let progress = max(0, min(time.timeIntervalSince(change.time) / duration, 1))
+            return sum - change.amount * (1 - CGFloat(UnitCurve.easeOut.value(at: progress)))
+        }
     }
 }
 

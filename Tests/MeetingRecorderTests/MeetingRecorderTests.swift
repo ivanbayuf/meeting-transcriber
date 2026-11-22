@@ -166,4 +166,20 @@ final class MeetingRecorderTests: XCTestCase {
         XCTAssertTrue(GroqClient.relevantUnits(more, question: "belajar", maxChars: 200).contains { $0.line == "belajarnya susah" })
         XCTAssertTrue(GroqClient.relevantUnits(units, question: "kucing", maxChars: 200).isEmpty)
     }
+
+    func testLevelTrackEasesOverlappingChangesAndSettles() {
+        let start = Date()
+        var track = LevelTrack()
+        track.set(1, at: start)
+        XCTAssertEqual(track.eased(at: start, over: 0.1), 0, accuracy: 0.001, "starts where it was")
+        let half = track.eased(at: start + 0.05, over: 0.1)
+        XCTAssertGreaterThan(half, 0.5, "ease-out: past halfway at half time")
+        // A change mid-ease doesn't jump, and everything settles on the last value.
+        track.set(0.2, at: start + 0.05)
+        XCTAssertEqual(track.eased(at: start + 0.05, over: 0.1), half, accuracy: 0.001)
+        XCTAssertEqual(track.eased(at: start + 0.5, over: 0.1), 0.2, accuracy: 0.001)
+        // Clock set back an hour: old changes are dropped, not stranded.
+        track.set(0.6, at: start - 3600)
+        XCTAssertEqual(track.eased(at: start - 3599, over: 0.1), 0.6, accuracy: 0.001)
+    }
 }

@@ -5,30 +5,24 @@ import os.log
 
 // MARK: - Audio Recorder Service
 /// Records meeting audio: everything the Mac plays (Core Audio tap) + the microphone
-final class AudioRecorder: NSObject, ObservableObject, @unchecked Sendable {
+final class AudioRecorder: NSObject, @unchecked Sendable {
     private let logger = Logger(subsystem: "MeetingRecorder", category: "AudioRecorder")
 
-    @Published var isRecording = false
-    @Published var currentDuration: TimeInterval = 0
-    /// Mic input level, 0...1, updated ~10 Hz from the mic tap. Published on main.
-    @Published var micLevel: Float = 0
+    var isRecording = false
     /// Loudest of mic and system audio, 0…1 at ~20 Hz — drives the island waveform
-    /// so it moves for your voice AND the other participants.
-    @Published var audioLevel: Float = 0
+    /// so it moves for your voice AND the other participants. Main thread only.
+    /// Not @Published: the views read it on their own 30 fps tick.
+    var audioLevel = LevelTrack()
 
     private var outputURL: URL?
     private var audioFile: AVAudioFile?
     private var micEngine: AVAudioEngine?
     private var systemAudioTap: SystemAudioTap?
-    private var recordingStartTime: Date?
-    private var timer: Timer?
 
     // Frame counter — written from background audio queues, read from MainActor.
     private let frameLock = NSLock()
     private var framesWritten: Int = 0
 
-    // Mic-level throttle state (only touched from the mic tap queue).
-    private var lastMicLevelUpdate: CFAbsoluteTime = 0
     private var sourceLevels: [Source: Float] = [:]      // guarded by writeLock
     /// Loudest level per source this recording — logged at stop, so a silent source is obvious.
     private var peakLevels: [Source: Float] = [:]        // guarded by writeLock
@@ -114,8 +108,6 @@ final class AudioRecorder: NSObject, ObservableObject, @unchecked Sendable {
         guard isRecording else { return nil }
 
         isRecording = false
-        timer?.invalidate()
-        timer = nil
 
         stopMicrophoneCapture()
         await stopSystemAudioCapture()
@@ -124,11 +116,9 @@ final class AudioRecorder: NSObject, ObservableObject, @unchecked Sendable {
 
         let url = outputURL
         outputURL = nil
-        recordingStartTime = nil
 
         DispatchQueue.main.async { [weak self] in
-            self?.micLevel = 0
-            self?.audioLevel = 0
+            self?.audioLevel.set(0)
         }
 
         logger.info("Recording stopped: \(self.totalFrames, privacy: .public) frames (\(Double(self.totalFrames) / 16000, format: .fixed(precision: 1), privacy: .public)s) -> \(url?.lastPathComponent ?? "nil", privacy: .public)")
@@ -160,7 +150,6 @@ final class AudioRecorder: NSObject, ObservableObject, @unchecked Sendable {
         engine.inputNode.installTap(onBus: 0, bufferSize: 1024, format: nil) { [weak self] buffer, _ in
             guard let self = self else { return }
             self.writeBuffer(buffer, from: .mic)
-            self.updateMicLevel(from: buffer)
         }
 
         try engine.start()
@@ -266,31 +255,7 @@ final class AudioRecorder: NSObject, ObservableObject, @unchecked Sendable {
         guard now - lastAudioLevelUpdate >= 0.05 else { return }
         lastAudioLevelUpdate = now
         let level = sourceLevels.values.max() ?? 0
-        DispatchQueue.main.async { [weak self] in self?.audioLevel = level }
-    }
-
-    /// RMS of the tap buffer → 0...1, throttled to ~10 Hz, hopped to main.
-    private func updateMicLevel(from buffer: AVAudioPCMBuffer) {
-        let now = CFAbsoluteTimeGetCurrent()
-        guard now - lastMicLevelUpdate >= 0.1 else { return }
-        lastMicLevelUpdate = now
-
-        guard let channel = buffer.floatChannelData?[0] else { return }
-        let count = Int(buffer.frameLength)
-        guard count > 0 else { return }
-
-        var sumSquares: Float = 0
-        for i in 0..<count {
-            let sample = channel[i]
-            sumSquares += sample * sample
-        }
-        let rms = sqrtf(sumSquares / Float(count))
-        // Map RMS (~0...0.3 typical speech) to a usable 0...1 meter.
-        let level = min(max(rms * 4.0, 0), 1)
-
-        DispatchQueue.main.async { [weak self] in
-            self?.micLevel = level
-        }
+        DispatchQueue.main.async { [weak self] in self?.audioLevel.set(level) }
     }
 
     // MARK: - System Audio
@@ -300,8 +265,6 @@ final class AudioRecorder: NSObject, ObservableObject, @unchecked Sendable {
         guard !isRecording else { throw AudioRecorderError.alreadyRecording }
 
         self.outputURL = outputURL
-        recordingStartTime = Date()
-        currentDuration = 0
         resetFrameCounter()
 
         guard let format = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true) else {
@@ -325,12 +288,6 @@ final class AudioRecorder: NSObject, ObservableObject, @unchecked Sendable {
         systemAudioTap = tap
 
         isRecording = true
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
-            guard let self = self, let start = self.recordingStartTime else { return }
-            DispatchQueue.main.async {
-                self.currentDuration = Date().timeIntervalSince(start)
-            }
-        }
         logger.info("System audio recording started (process tap, all apps)")
     }
 
