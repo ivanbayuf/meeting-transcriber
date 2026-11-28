@@ -5,7 +5,7 @@ meeting, and get clean minutes in Notion, Google Docs, Markdown or your clipboar
 One free Groq key, nothing to download, no setup beyond that.
 
 <p align="center">
-  <img src="docs/preview/demo.gif" width="760" alt="Screen recording of Meeting Transcriber in the notch: recording a call with a live waveform, transcribing, saving to Notion, then the Send notes to panel with Notion, Google Docs, Markdown and clipboard.">
+  <img src="docs/preview/record.gif" width="760" alt="Meeting Transcriber in the MacBook notch: press record, the waveform follows the voices, stop, it transcribes and summarises, then Upload to Notion and Saved to Notion.">
 </p>
 
 ## Why it's different
@@ -32,16 +32,34 @@ One free Groq key, nothing to download, no setup beyond that.
 
 ## The journey
 
-<p align="center">
-  <img src="docs/preview/steps.png" width="880" alt="Six steps: 1 pick where notes go and press record, 2 it records the call and your mic, 3 long meetings are summarised as you talk, 4 Notes ready with Discard or Upload to Notion, 5 Saved to Notion, 6 clean meeting minutes with key points and action-item checkboxes.">
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/preview/record.gif" alt="Press record in the notch, the waveform follows the voices, stop, then Notes ready and Upload to Notion."></td>
+    <td width="50%"><img src="docs/preview/notion.gif" alt="Saved to Notion: one click opens the page with Purpose, Key Points, Decisions, Action Items and Open Questions."></td>
+  </tr>
+  <tr>
+    <td><b>1. Record, then upload.</b> The waveform follows the voices; when the notes are ready, Upload or Discard.</td>
+    <td><b>2. Saved where you work.</b> One click opens the page: purpose, key points, decisions, action items.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/preview/suggest.gif" alt="During a meeting, open the island, pick a suggested question and get an answer with timestamped quotes from the transcript."></td>
+    <td><img src="docs/preview/question.gif" alt="Type a question about the meeting and get an answer backed by a quote from the transcript."></td>
+  </tr>
+  <tr>
+    <td><b>3. Ask while you record.</b> Suggested questions come from what was actually said.</td>
+    <td><b>4. Ask anything about the meeting.</b> Every answer quotes the transcript, with the time.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/preview/cvr.gif" alt="Ask what CVR means: the answer says what the meeting said about it, then the general meaning, labelled Not from the meeting."></td>
+    <td><img src="docs/preview/export.gif" alt="Open the Notes tab and choose where notes go: Notion, Google Docs, Markdown file or Copy to clipboard."></td>
+  </tr>
+  <tr>
+    <td><b>5. Explains terms the meeting only mentions.</b> General knowledge is labelled "Not from the meeting".</td>
+    <td><b>6. Pick where notes go.</b> Notion, Google Docs, a Markdown folder or the clipboard.</td>
+  </tr>
+</table>
 
-1. **Pick where notes go, then press record** — the island under your notch.
-2. **It records the call and your mic** — the waveform follows the voices.
-3. **Long meetings are summarised as you talk** — 10 minutes at a time, in the background.
-4. **Notes ready** — check the title and what's in it, then Upload or Discard.
-5. **Saved** — one click opens the page.
-6. **Clean minutes** — purpose, key points, decisions, action items you can tick off.
+The clips are rebuilt in React from the app's own SwiftUI values; see [`mockups/`](mockups/).
 
 ## Install
 
