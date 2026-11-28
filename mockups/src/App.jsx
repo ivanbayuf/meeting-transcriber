@@ -38,6 +38,10 @@ export default function App() {
   }, [])
 
   const f = clip.frame(t)
+  // Slow turn: from the left view toward the right and back, with zero speed at
+  // both ends, so the last frame matches the first.
+  const SWAY = 18
+  const cam = { ...f.cam, ry: f.cam.ry + SWAY * (1 - Math.cos((2 * Math.PI * t) / clip.duration)) / 2 }
   const ui = { font: '13px -apple-system, BlinkMacSystemFont, sans-serif' }
   return (
     <div style={{ minHeight: '100vh', background: '#111', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 16, ...ui }}>
@@ -53,7 +57,7 @@ export default function App() {
       )}
       <div id="stage" style={{ width: STAGE.w * scale, height: STAGE.h * scale, borderRadius: q.has('solo') ? 0 : 10, overflow: 'hidden', position: 'relative' }}>
         <div style={{ width: STAGE.w, height: STAGE.h, transform: `scale(${scale})`, transformOrigin: '0 0', position: 'relative' }}>
-          <Mac cam={f.cam} island={f.island} cursor={f.cursor}>
+          <Mac cam={cam} island={f.island} cursor={f.cursor}>
             {f.notion && <NotionWindow {...f.notion} />}
           </Mac>
         </div>
